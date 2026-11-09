@@ -21,6 +21,18 @@
             });
 
             // Register Monaco document formatting provider (Shift+Alt+F / Right-Click -> Format Document)
+            var insertHighlightDebounce = null;
+            editor.onDidChangeCursorSelection(function(e) {
+                if (insertHighlightDebounce) {
+                    clearTimeout(insertHighlightDebounce);
+                }
+                insertHighlightDebounce = setTimeout(function() {
+                    if (typeof updateInsertHighlight === 'function') {
+                        updateInsertHighlight(editor, editor.getSelection());
+                    }
+                }, 50);
+            });
+
             monaco.languages.registerDocumentFormattingEditProvider('sql', {
                 provideDocumentFormattingEdits: function(model) {
                     var text = model.getValue();

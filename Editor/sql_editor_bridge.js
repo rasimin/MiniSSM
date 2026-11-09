@@ -20,6 +20,7 @@
         }
 
         function switchTabModel(tabId) {
+            if (typeof clearInsertHighlight === 'function') clearInsertHighlight();
             if (!editor || !tabId) return;
 
             if (activeTabId && activeTabId !== tabId && tabModels.has(activeTabId)) {
@@ -49,6 +50,7 @@
         }
 
         function disposeTabModel(tabId) {
+            if (typeof clearInsertHighlight === 'function') clearInsertHighlight();
             if (!tabId) return;
             if (tabModels.has(tabId)) {
                 var model = tabModels.get(tabId);

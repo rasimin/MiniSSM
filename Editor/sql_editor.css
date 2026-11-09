@@ -26,3 +26,20 @@ html, body, #container {
     opacity: 0.75;
     margin-left: 12px !important;
 }
+
+/* Insert Field-Value Pair Highlighting */
+.sql-insert-match-field {
+    background-color: rgba(230, 180, 0, 0.25) !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+}
+
+.sql-insert-match-value {
+    background-color: rgba(230, 180, 0, 0.25) !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+}

@@ -29,7 +29,9 @@
                     
                     var lineText = model.getLineContent(position.lineNumber);
                     var textBeforeCursor = lineText.substring(0, position.column - 1);
-                    var isAfterDot = textBeforeCursor.endsWith('.');
+                    var textBeforeWord = lineText.substring(0, word.startColumn - 1);
+                    var isAfterDot = textBeforeCursor.endsWith('.') || /\.\s*$/.test(textBeforeWord);
+                    var dotContextText = /\.\s*$/.test(textBeforeWord) ? textBeforeWord : textBeforeCursor;
                     
                     var suggestions = [];
                     var fullSql = model.getValue();
@@ -252,7 +254,7 @@
                     }
 
                     if (isAfterDot) {
-                        var crossDatabaseMatch = textBeforeCursor.match(/(?:\[([^\]]+)\]|([a-zA-Z0-9_]+))\.(?:\[([^\]]+)\]|([a-zA-Z0-9_]+))\.$/);
+                        var crossDatabaseMatch = dotContextText.match(/(?:\[([^\]]+)\]|([a-zA-Z0-9_]+))\s*\.\s*(?:\[([^\]]+)\]|([a-zA-Z0-9_]+))\s*\.\s*$/);
                         if (crossDatabaseMatch) {
                             var crossDatabase = crossDatabaseMatch[1] || crossDatabaseMatch[2];
                             var crossSchema = crossDatabaseMatch[3] || crossDatabaseMatch[4];
@@ -291,7 +293,7 @@
                         }
 
                         // Find the word preceding the dot
-                        var match = textBeforeCursor.match(/(\[?[a-zA-Z0-9_\u00c0-\u00ff]+\]?)\.$/);
+                        var match = dotContextText.match(/(\[?[a-zA-Z0-9_\u00c0-\u00ff]+\]?)\s*\.\s*$/);
                         if (match) {
                             var identifier = match[1].replace(/[\[\]]/g, '');
 
@@ -317,42 +319,49 @@
                             }
 
                             // 1. Check if the identifier is a Schema
-                            if (schemas.indexOf(identifier) > -1) {
+                            var matchedSchema = schemas.find(s => s.toLowerCase() === identifier.toLowerCase());
+                            if (matchedSchema) {
                                 // List tables under this schema
                                 tables.forEach(t => {
-                                    if (sourceContext && t.toLowerCase().startsWith((identifier + '.').toLowerCase())) {
-                                        var tableNameOnly = t.substring(identifier.length + 1);
+                                    if (sourceContext && t.toLowerCase().startsWith((matchedSchema + '.').toLowerCase())) {
+                                        var tableNameOnly = t.substring(matchedSchema.length + 1);
                                         suggestions.push({
-                                            label: tableNameOnly,
+                                            label: t,
+                                            filterText: tableNameOnly + " " + t,
                                             kind: monaco.languages.CompletionItemKind.Class,
                                             insertText: tableNameOnly,
-                                            detail: (objectTypes[t] || "Table") + " (" + identifier + ")",
+                                            detail: (objectTypes[t] || "Table") + " (" + matchedSchema + ")",
+                                            sortText: "0_0_table_" + tableNameOnly,
                                             range: range
                                         });
                                     }
                                 });
 
                                 scalarFunctions.forEach(functionName => {
-                                    if (!sourceContext && functionName.toLowerCase().startsWith((identifier + '.').toLowerCase())) {
-                                        var shortName = functionName.substring(identifier.length + 1);
+                                    if (!sourceContext && functionName.toLowerCase().startsWith((matchedSchema + '.').toLowerCase())) {
+                                        var shortName = functionName.substring(matchedSchema.length + 1);
                                         suggestions.push({
-                                            label: shortName,
+                                            label: functionName,
+                                            filterText: shortName + " " + functionName,
                                             kind: monaco.languages.CompletionItemKind.Function,
                                             insertText: shortName,
-                                            detail: "Scalar Function (" + identifier + ")",
+                                            detail: "Scalar Function (" + matchedSchema + ")",
+                                            sortText: "1_func_" + shortName,
                                             range: range
                                         });
                                     }
                                 });
 
                                 tableFunctions.forEach(functionName => {
-                                    if (sourceContext && functionName.toLowerCase().startsWith((identifier + '.').toLowerCase())) {
-                                        var shortName = functionName.substring(identifier.length + 1);
+                                    if (sourceContext && functionName.toLowerCase().startsWith((matchedSchema + '.').toLowerCase())) {
+                                        var shortName = functionName.substring(matchedSchema.length + 1);
                                         suggestions.push({
-                                            label: shortName,
+                                            label: functionName,
+                                            filterText: shortName + " " + functionName,
                                             kind: monaco.languages.CompletionItemKind.Function,
                                             insertText: shortName,
-                                            detail: "Table-valued Function (" + identifier + ")",
+                                            detail: "Table-valued Function (" + matchedSchema + ")",
+                                            sortText: "0_1_func_" + shortName,
                                             range: range
                                         });
                                     }
@@ -569,7 +578,7 @@
                         var cols = findColumns(source.objectName);
                         if (cols) {
                             cols.forEach(col => {
-                                suggestions.push(createColumnSuggestion(col, source, range, false));
+                                suggestions.push(createColumnSuggestion(col, source, range, isAfterDot));
                             });
                         }
                     });
@@ -627,11 +636,12 @@
                     // 5. Tables Completion (Pure table names)
                     tables.forEach(t => {
                         var shortName = t.indexOf('.') > -1 ? t.split('.')[1] : t;
+                        var insertName = isAfterDot ? shortName : t;
                         suggestions.push({
                             label: t,
-                            filterText: t + " " + shortName,
+                            filterText: isAfterDot ? (shortName + " " + t) : (t + " " + shortName),
                             kind: monaco.languages.CompletionItemKind.Class,
-                            insertText: t,
+                            insertText: insertName,
                             detail: objectTypes[t] || "Table",
                             sortText: (sourceContext ? "0_0_table_" : "1_table_") + shortName,
                             range: range
@@ -641,10 +651,13 @@
                     // 6. Scalar and table-valued functions
                     if (!sourceContext) {
                         scalarFunctions.forEach(functionName => {
+                            var shortName = functionName.indexOf('.') > -1 ? functionName.substring(functionName.indexOf('.') + 1) : functionName;
+                            var insertName = isAfterDot ? shortName : functionName;
                             suggestions.push({
                                 label: functionName,
+                                filterText: isAfterDot ? (shortName + " " + functionName) : (functionName + " " + shortName),
                                 kind: monaco.languages.CompletionItemKind.Function,
-                                insertText: functionName,
+                                insertText: insertName,
                                 detail: "Scalar Function",
                                 sortText: "2_" + functionName,
                                 range: range
@@ -654,10 +667,13 @@
 
                     if (sourceContext) {
                         tableFunctions.forEach(functionName => {
+                            var shortName = functionName.indexOf('.') > -1 ? functionName.substring(functionName.indexOf('.') + 1) : functionName;
+                            var insertName = isAfterDot ? shortName : functionName;
                             suggestions.push({
                                 label: functionName,
+                                filterText: isAfterDot ? (shortName + " " + functionName) : (functionName + " " + shortName),
                                 kind: monaco.languages.CompletionItemKind.Function,
-                                insertText: functionName,
+                                insertText: insertName,
                                 detail: "Table-valued Function",
                                 sortText: "1_" + functionName,
                                 range: range

@@ -302,6 +302,12 @@ namespace SSMS
                         _ = targetTab.ShowObjectDefinitionTabAsync(objName, objType);
                     }
                 }
+                else if (action == "viewInsertMapping" &&
+                         doc.RootElement.TryGetProperty("payload", out var payloadProp) &&
+                         targetTab != null)
+                {
+                    targetTab.ShowInsertMappingTab(payloadProp);
+                }
             }
             catch (Exception ex)
             {
