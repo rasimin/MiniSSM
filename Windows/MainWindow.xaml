@@ -227,9 +227,9 @@
                                 </TextBox.Style>
                             </TextBox>
 
-                            <Popup Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+                            <Popup Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
                                 <Border Name="DropDownBorder" Background="#252526" BorderBrush="#3C3C3C" BorderThickness="1" CornerRadius="3" Margin="0,2,0,0" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                                    <ScrollViewer SnapsToDevicePixels="True">
+                                    <ScrollViewer x:Name="DropDownScrollViewer" SnapsToDevicePixels="True" Focusable="False">
                                         <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
                                     </ScrollViewer>
                                 </Border>
@@ -600,7 +600,15 @@
                     <Border Name="ToolbarDatabase" Background="Transparent" Padding="2,0" Margin="0,0,4,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Label Content="Database:" Foreground="#CCCCCC" VerticalAlignment="Center" Margin="5,0" FontSize="12"/>
-                            <ComboBox x:Name="CboDatabases" Width="200" VerticalAlignment="Center" SelectionChanged="CboDatabases_SelectionChanged"/>
+                            <ComboBox x:Name="CboDatabases"
+                                      Width="200"
+                                      VerticalAlignment="Center"
+                                      IsTextSearchEnabled="False"
+                                      SelectionChanged="CboDatabases_SelectionChanged"
+                                      DropDownOpened="CboDatabases_DropDownOpened"
+                                      DropDownClosed="CboDatabases_DropDownClosed"
+                                      PreviewKeyDown="CboDatabases_PreviewKeyDown"
+                                      PreviewTextInput="CboDatabases_PreviewTextInput"/>
                         </StackPanel>
                     </Border>
                     
@@ -758,6 +766,12 @@
                 </StackPanel>
                 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel x:Name="AutocompleteLoadingPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,8,0">
+                        <TextBlock x:Name="TxtAutocompleteLoading" Text="Reloading schema..." Foreground="#9D9D9D" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ProgressBar x:Name="PrgAutocompleteLoading" Width="70" Height="4" IsIndeterminate="True"
+                                     Foreground="#007ACC" Background="#3A3A3A" BorderThickness="0" VerticalAlignment="Center"/>
+                        <Separator Width="1" Margin="8,4,0,4" Background="#2B2B2B"/>
+                    </StackPanel>
                     <TextBlock x:Name="TxtStatusRows" Text="0 rows" Foreground="#CCCCCC" FontSize="11" VerticalAlignment="Center"/>
                     <Separator Width="1" Margin="8,4" Background="#2B2B2B"/>
                     <TextBlock x:Name="TxtStatusColumns" Text="0 columns" Foreground="#CCCCCC" FontSize="11" VerticalAlignment="Center"/>

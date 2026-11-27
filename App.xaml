@@ -47,15 +47,15 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type ScrollBar}">
-                        <Grid x:Name="Bg" SnapsToDevicePixels="true">
+                        <Grid x:Name="Bg" Background="Transparent" SnapsToDevicePixels="true">
                             <Track x:Name="PART_Track" 
                                    IsDirectionReversed="true" 
                                    Orientation="{TemplateBinding Orientation}">
                                 <Track.DecreaseRepeatButton>
-                                    <RepeatButton x:Name="DecreaseButton" Command="{x:Static ScrollBar.PageUpCommand}" Opacity="0" Focusable="false"/>
+                                    <RepeatButton x:Name="DecreaseButton" Command="{x:Static ScrollBar.PageUpCommand}" Background="Transparent" Opacity="0" Focusable="false"/>
                                 </Track.DecreaseRepeatButton>
                                 <Track.IncreaseRepeatButton>
-                                    <RepeatButton x:Name="IncreaseButton" Command="{x:Static ScrollBar.PageDownCommand}" Opacity="0" Focusable="false"/>
+                                    <RepeatButton x:Name="IncreaseButton" Command="{x:Static ScrollBar.PageDownCommand}" Background="Transparent" Opacity="0" Focusable="false"/>
                                 </Track.IncreaseRepeatButton>
                                 <Track.Thumb>
                                     <Thumb x:Name="Thumb">

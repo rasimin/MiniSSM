@@ -198,6 +198,10 @@
 
         function updateMetadata(meta) {
             meta = meta || {};
+            if (meta.clearCrossDbCache) {
+                databaseMetadata = {};
+                pendingDatabaseMetadata = {};
+            }
             tableColumns = meta.columns || {};
             objectTypes = meta.objectTypes || {};
             columnDetails = meta.columnDetails || {};

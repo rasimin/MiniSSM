@@ -334,7 +334,9 @@ namespace SSMS
                     _serverDatabasesCache[queryTab.ConnectionString] = databases;
                 }
                 CboDatabases.ItemsSource = databases;
-                CboDatabases.SelectedItem = queryTab.DatabaseName;
+                string? matchedDatabase = databases.FirstOrDefault(db =>
+                    string.Equals(db, queryTab.DatabaseName, StringComparison.OrdinalIgnoreCase));
+                CboDatabases.SelectedItem = matchedDatabase ?? queryTab.DatabaseName;
             }
             finally
             {

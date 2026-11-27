@@ -73,6 +73,7 @@ namespace SSMS
         private bool _editorReadyHandled;
         private bool _isDisposed;
         private bool _metadataRequested;
+        private int _autocompleteLoadVersion;
         private CancellationTokenSource? _dirtyDebounceSource;
         private CancellationTokenSource? _queryCancellationSource;
         private readonly object _liveMessageSync = new();

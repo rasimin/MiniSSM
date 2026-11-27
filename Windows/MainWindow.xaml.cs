@@ -56,6 +56,8 @@ namespace SSMS
         private readonly TaskCompletionSource<bool> _sharedWebViewReadyCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task SharedWebViewReady => _sharedWebViewReadyCompletion.Task;
         private QueryTabControl? _currentAttachedTab;
+        private string? _lastAttachedConnectionString;
+        private int _autocompleteLoadingCount;
 
         private static readonly Duration ReorderAnimationDuration = new(TimeSpan.FromMilliseconds(320));
         private const string QueryTabDragHandleTag = "QueryTabDragHandle";
@@ -144,24 +146,34 @@ namespace SSMS
             }
         }
 
-        private static bool IsWindowDragInteractiveElement(DependencyObject? source)
+        private bool IsWindowDragInteractiveElement(DependencyObject? source)
         {
+            bool reachedTitleBar = false;
             while (source != null)
             {
-                if (source is Button || source is TextBox || source is ComboBox || source is MenuItem)
+                if (source is System.Windows.Controls.Primitives.ButtonBase ||
+                    source is TextBox ||
+                    source is ComboBox ||
+                    source is ComboBoxItem ||
+                    source is MenuItem ||
+                    source is System.Windows.Controls.Primitives.Thumb ||
+                    source is System.Windows.Controls.Primitives.ScrollBar)
                 {
                     return true;
                 }
 
-                if (source is Border border && border.Name == "MainTitleBar")
+                if (ReferenceEquals(source, MainTitleBar))
                 {
-                    return false;
+                    reachedTitleBar = true;
+                    break;
                 }
 
                 source = GetParentDependencyObject(source);
             }
 
-            return false;
+            // Clicks inside an open Popup (e.g. CboDatabases dropdown scrollbar) live in a
+            // separate visual tree and never reach MainTitleBar; never hijack them for DragMove.
+            return !reachedTitleBar;
         }
 
         private void Window_StateChanged(object sender, EventArgs e)
@@ -332,9 +344,94 @@ namespace SSMS
             targetTab.IsWebViewInitialized = true;
             await targetTab.CompleteEditorInitializationAsync();
 
+            bool connectionChanged = !string.IsNullOrWhiteSpace(_lastAttachedConnectionString) &&
+                !string.Equals(_lastAttachedConnectionString, targetTab.ConnectionString, StringComparison.OrdinalIgnoreCase);
+            _lastAttachedConnectionString = targetTab.ConnectionString;
+
             await SharedSqlEditorWebView.ExecuteScriptAsync($"switchTabModel('{targetTab.TabId}');");
             SharedSqlEditorWebView.Focus();
-            _ = targetTab.CacheAndRefreshAutocompleteAsync();
+            _ = targetTab.CacheAndRefreshAutocompleteAsync(clearCrossDbCache: connectionChanged);
+        }
+
+        public bool IsActiveAttachedTab(QueryTabControl tab)
+        {
+            if (ReferenceEquals(_currentAttachedTab, tab))
+            {
+                return true;
+            }
+
+            return TabQueryControls.SelectedItem is TabItem selectedTab &&
+                   ReferenceEquals(selectedTab.Content, tab);
+        }
+
+        public IDisposable BeginAutocompleteLoading(string? databaseName = null)
+        {
+            void Show()
+            {
+                _autocompleteLoadingCount++;
+                if (TxtAutocompleteLoading != null)
+                {
+                    TxtAutocompleteLoading.Text = "Reloading schema...";
+                    TxtAutocompleteLoading.ToolTip = string.IsNullOrWhiteSpace(databaseName)
+                        ? "Reloading autocomplete schema"
+                        : $"Reloading autocomplete schema ({databaseName})";
+                }
+                if (AutocompleteLoadingPanel != null)
+                {
+                    AutocompleteLoadingPanel.Visibility = Visibility.Visible;
+                }
+            }
+
+            if (Dispatcher.CheckAccess())
+            {
+                Show();
+            }
+            else
+            {
+                Dispatcher.Invoke(Show);
+            }
+
+            return new AutocompleteLoadingScope(this);
+        }
+
+        private void EndAutocompleteLoading()
+        {
+            void Hide()
+            {
+                _autocompleteLoadingCount = Math.Max(0, _autocompleteLoadingCount - 1);
+                if (_autocompleteLoadingCount == 0 && AutocompleteLoadingPanel != null)
+                {
+                    AutocompleteLoadingPanel.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            if (Dispatcher.CheckAccess())
+            {
+                Hide();
+            }
+            else
+            {
+                Dispatcher.BeginInvoke(new Action(Hide));
+            }
+        }
+
+        private sealed class AutocompleteLoadingScope : IDisposable
+        {
+            private readonly MainWindow _owner;
+            private int _disposed;
+
+            public AutocompleteLoadingScope(MainWindow owner)
+            {
+                _owner = owner;
+            }
+
+            public void Dispose()
+            {
+                if (System.Threading.Interlocked.Exchange(ref _disposed, 1) == 0)
+                {
+                    _owner.EndAutocompleteLoading();
+                }
+            }
         }
 
         public void DetachSharedWebViewFromTab(QueryTabControl tab)

@@ -189,18 +189,23 @@ namespace SSMS
             TabResults.SelectedIndex = 0;
         }
 
-        public async Task CacheAndRefreshAutocompleteAsync()
+        public async Task CacheAndRefreshAutocompleteAsync(bool clearCrossDbCache = false)
         {
             if (_isDisposed) return;
             _metadataRequested = true;
 
+            int loadVersion = Interlocked.Increment(ref _autocompleteLoadVersion);
+            string targetConnectionString = ConnectionString;
+            string targetDatabaseName = DatabaseName;
+
+            using var loadingScope = MainWindow.Instance?.BeginAutocompleteLoading(targetDatabaseName);
             try
             {
-                string cacheKey = $"{ConnectionString}\u001f{DatabaseName}";
+                string cacheKey = $"{targetConnectionString}\u001f{targetDatabaseName}";
                 var lazyMetadata = SharedMetadataCache.GetOrAdd(
                     cacheKey,
                     _ => new Lazy<Task<AutocompleteMetadata>>(
-                        () => LoadAutocompleteMetadataAsync(ConnectionString, DatabaseName),
+                        () => LoadAutocompleteMetadataAsync(targetConnectionString, targetDatabaseName),
                         LazyThreadSafetyMode.ExecutionAndPublication));
                 AutocompleteMetadata metadata;
                 try
@@ -213,7 +218,14 @@ namespace SSMS
                     throw;
                 }
 
-                if (_isDisposed) return;
+                if (_isDisposed ||
+                    loadVersion != _autocompleteLoadVersion ||
+                    !string.Equals(ConnectionString, targetConnectionString, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(DatabaseName, targetDatabaseName, StringComparison.OrdinalIgnoreCase) ||
+                    (MainWindow.Instance != null && !MainWindow.Instance.IsActiveAttachedTab(this)))
+                {
+                    return;
+                }
 
                 var payload = new
                 {
@@ -226,7 +238,8 @@ namespace SSMS
                     routineParameters = metadata.RoutineParameters,
                     foreignKeys = metadata.ForeignKeys,
                     databases = metadata.Databases,
-                    activeDatabase = DatabaseName
+                    activeDatabase = targetDatabaseName,
+                    clearCrossDbCache = clearCrossDbCache
                 };
                 var messageObj = new
                 {
@@ -241,9 +254,9 @@ namespace SSMS
             }
             catch (Exception ex)
             {
-                string cacheKey = $"{ConnectionString}\u001f{DatabaseName}";
+                string cacheKey = $"{targetConnectionString}\u001f{targetDatabaseName}";
                 SharedMetadataCache.TryRemove(cacheKey, out _);
-                AppLogger.Error(ex, $"Failed to load autocomplete metadata for database '{DatabaseName}'");
+                AppLogger.Error(ex, $"Failed to load autocomplete metadata for database '{targetDatabaseName}'");
             }
         }
 
@@ -253,10 +266,10 @@ namespace SSMS
             SharedMetadataCache.TryRemove(cacheKey, out _);
         }
 
-        public async Task RefreshAutocompleteAsync()
+        public async Task RefreshAutocompleteAsync(bool clearCrossDbCache = true)
         {
             InvalidateAutocompleteCache(DatabaseName);
-            await CacheAndRefreshAutocompleteAsync();
+            await CacheAndRefreshAutocompleteAsync(clearCrossDbCache);
         }
 
         public void RequestAutocompleteMetadata()
@@ -268,11 +281,15 @@ namespace SSMS
 
         public async Task LoadCrossDatabaseMetadataAsync(string databaseName)
         {
+            if (_isDisposed) return;
+
+            string targetConnectionString = ConnectionString;
+            using var loadingScope = MainWindow.Instance?.BeginAutocompleteLoading(databaseName);
             try
             {
                 var columns = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
                 var objectTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                string dbConnectionString = DatabaseHelper.BuildConnectionString(ConnectionString, databaseName);
+                string dbConnectionString = DatabaseHelper.BuildConnectionString(targetConnectionString, databaseName);
                 using var connection = new Microsoft.Data.SqlClient.SqlConnection(dbConnectionString);
                 await connection.OpenAsync();
                 const string query = @"
@@ -302,9 +319,17 @@ namespace SSMS
                 }
 
                 var scalarFunctions =
-                    await DatabaseHelper.GetFunctionsAsync(ConnectionString, databaseName, tableValued: false);
+                    await DatabaseHelper.GetFunctionsAsync(targetConnectionString, databaseName, tableValued: false);
                 var tableFunctions =
-                    await DatabaseHelper.GetFunctionsAsync(ConnectionString, databaseName, tableValued: true);
+                    await DatabaseHelper.GetFunctionsAsync(targetConnectionString, databaseName, tableValued: true);
+
+                if (_isDisposed ||
+                    !string.Equals(ConnectionString, targetConnectionString, StringComparison.OrdinalIgnoreCase) ||
+                    (MainWindow.Instance != null && !MainWindow.Instance.IsActiveAttachedTab(this)))
+                {
+                    return;
+                }
+
                 var payload = new { columns, objectTypes, scalarFunctions, tableFunctions };
                 string jsonDatabase = JsonSerializer.Serialize(databaseName);
                 string jsonPayload = JsonSerializer.Serialize(payload);

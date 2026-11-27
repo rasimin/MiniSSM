@@ -19,6 +19,10 @@ namespace SSMS
     public partial class MainWindow : Window
     {
 
+        private string _databaseTypeAheadBuffer = string.Empty;
+        private DispatcherTimer? _databaseTypeAheadTimer;
+        private bool _pendingAutocompleteSyncOnDropDownClose;
+
         private async void CboDatabases_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (CboDatabases.SelectedItem == null) return;
@@ -38,11 +42,164 @@ namespace SSMS
                     headerPanel.ToolTip = $"Server: {serverName}{Environment.NewLine}Database: {selectedDb}";
                 }
 
+                if (CboDatabases.IsDropDownOpen)
+                {
+                    _pendingAutocompleteSyncOnDropDownClose = true;
+                    return;
+                }
+
+                _pendingAutocompleteSyncOnDropDownClose = false;
+
                 // Cache metadata & update autocompletion suggestions
                 await activeTab.CacheAndRefreshAutocompleteAsync();
 
                 activeTab.FocusEditor();
             }
+        }
+
+        private void CboDatabases_DropDownOpened(object sender, EventArgs e)
+        {
+            _databaseTypeAheadBuffer = string.Empty;
+            _pendingAutocompleteSyncOnDropDownClose = false;
+            CboDatabases.Focus();
+            Keyboard.Focus(CboDatabases);
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                CboDatabases.Focus();
+                Keyboard.Focus(CboDatabases);
+                ScrollDatabaseDropdownItemIntoView(CboDatabases.SelectedIndex);
+            }));
+        }
+
+        private async void CboDatabases_DropDownClosed(object sender, EventArgs e)
+        {
+            _databaseTypeAheadBuffer = string.Empty;
+            if (!_pendingAutocompleteSyncOnDropDownClose)
+            {
+                return;
+            }
+
+            _pendingAutocompleteSyncOnDropDownClose = false;
+            if (TabQueryControls.SelectedItem is TabItem tabItem && tabItem.Content is QueryTabControl activeTab)
+            {
+                await activeTab.CacheAndRefreshAutocompleteAsync();
+                activeTab.FocusEditor();
+            }
+        }
+
+        private void CboDatabases_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            if (string.IsNullOrEmpty(e.Text)) return;
+            char ch = e.Text[0];
+            if (char.IsControl(ch)) return;
+
+            e.Handled = true;
+            ProcessDatabaseTypeAhead(ch);
+        }
+
+        private void CboDatabases_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (!CboDatabases.IsDropDownOpen)
+            {
+                return;
+            }
+
+            if (e.Key is Key.Enter or Key.Escape)
+            {
+                CboDatabases.IsDropDownOpen = false;
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key is Key.Down or Key.Up && CboDatabases.Items.Count > 0)
+            {
+                int current = CboDatabases.SelectedIndex;
+                int next = e.Key == Key.Down
+                    ? Math.Min(CboDatabases.Items.Count - 1, current < 0 ? 0 : current + 1)
+                    : Math.Max(0, current <= 0 ? 0 : current - 1);
+                CboDatabases.SelectedIndex = next;
+                ScrollDatabaseDropdownItemIntoView(next);
+                e.Handled = true;
+            }
+        }
+
+        private void ProcessDatabaseTypeAhead(char c)
+        {
+            if (CboDatabases.Items.Count == 0) return;
+
+            if (_databaseTypeAheadTimer == null)
+            {
+                _databaseTypeAheadTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
+                _databaseTypeAheadTimer.Tick += (_, _) =>
+                {
+                    _databaseTypeAheadBuffer = string.Empty;
+                    _databaseTypeAheadTimer.Stop();
+                };
+            }
+            _databaseTypeAheadTimer.Stop();
+            _databaseTypeAheadTimer.Start();
+
+            _databaseTypeAheadBuffer += c;
+            string query = _databaseTypeAheadBuffer;
+            int count = CboDatabases.Items.Count;
+            int currentIndex = CboDatabases.SelectedIndex;
+
+            int startIndex = 0;
+            if (query.Length == 1 && currentIndex >= 0 && currentIndex < count)
+            {
+                string currentName = CboDatabases.Items[currentIndex]?.ToString() ?? string.Empty;
+                if (currentName.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    startIndex = (currentIndex + 1) % count;
+                }
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                int evalIndex = (startIndex + i) % count;
+                string candidate = CboDatabases.Items[evalIndex]?.ToString() ?? string.Empty;
+                if (candidate.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    CboDatabases.SelectedIndex = evalIndex;
+                    ScrollDatabaseDropdownItemIntoView(evalIndex);
+                    return;
+                }
+            }
+
+            // If a multi-character prefix didn't match, fall back to the newest single character
+            // so typing another letter after a miss still jumps cleanly.
+            if (query.Length > 1)
+            {
+                _databaseTypeAheadBuffer = c.ToString();
+                string fallbackQuery = _databaseTypeAheadBuffer;
+                for (int i = 0; i < count; i++)
+                {
+                    string candidate = CboDatabases.Items[i]?.ToString() ?? string.Empty;
+                    if (candidate.StartsWith(fallbackQuery, StringComparison.OrdinalIgnoreCase))
+                    {
+                        CboDatabases.SelectedIndex = i;
+                        ScrollDatabaseDropdownItemIntoView(i);
+                        return;
+                    }
+                }
+            }
+        }
+
+        private void ScrollDatabaseDropdownItemIntoView(int index)
+        {
+            if (index < 0 || index >= CboDatabases.Items.Count)
+            {
+                return;
+            }
+
+            var container = CboDatabases.ItemContainerGenerator.ContainerFromIndex(index) as ComboBoxItem;
+            if (container == null)
+            {
+                CboDatabases.UpdateLayout();
+                container = CboDatabases.ItemContainerGenerator.ContainerFromIndex(index) as ComboBoxItem;
+            }
+
+            container?.BringIntoView();
         }
 
         private int GetTabNumber(TabItem item)
@@ -369,6 +526,10 @@ namespace SSMS
             menu.Items.Add(identityInsertItem);
 
             menu.Items.Add(new Separator());
+            var reloadSchemaItem = new MenuItem { Header = "Reload Autocomplete Schema" };
+            reloadSchemaItem.Click += async (_, _) => await ReloadActiveTabAutocompleteSchemaAsync();
+            menu.Items.Add(reloadSchemaItem);
+
             var importSchemaItem = new MenuItem { Header = "Import Schema..." };
             importSchemaItem.Click += (_, _) => OpenSchemaImportWindow();
             menu.Items.Add(importSchemaItem);
@@ -381,6 +542,25 @@ namespace SSMS
             button.ContextMenu = menu;
             menu.PlacementTarget = button;
             menu.IsOpen = true;
+        }
+
+        private async Task ReloadActiveTabAutocompleteSchemaAsync()
+        {
+            if (TabQueryControls.SelectedItem is not TabItem tabItem ||
+                tabItem.Content is not QueryTabControl activeTab)
+            {
+                MessageBox.Show(
+                    "Open a query tab before reloading autocomplete schema.",
+                    "Reload Autocomplete Schema",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            _serverDatabasesCache.Remove(activeTab.ConnectionString);
+            await SyncDatabaseContextAsync(activeTab);
+            await activeTab.RefreshAutocompleteAsync(clearCrossDbCache: true);
+            UpdateStatusText($"Reloaded autocomplete schema ({activeTab.DatabaseName}).");
         }
 
         private void OpenSchemaImportWindow()
