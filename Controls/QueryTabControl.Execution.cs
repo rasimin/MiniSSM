@@ -174,9 +174,22 @@ namespace SSMS
                     TotalResultRows = 0;
                     TotalResultColumns = 0;
                     SetQueryMessages(result.Message, isError: true);
+
+                    // Like SSMS: result sets returned before the error stay visible in the grid.
+                    if (result.DataTables != null && result.DataTables.Count > 0)
+                    {
+                        foreach (var dt in result.DataTables)
+                        {
+                            TotalResultRows += dt.Rows.Count;
+                            TotalResultColumns += dt.Columns.Count;
+                        }
+
+                        DisplayQueryResults(result.DataTables);
+                    }
+
                     TabResults.SelectedIndex = 1; // Select Messages Textbox Tab
                     mainWindow?.UpdateStatusTime($"Error: {result.ExecutionTime.TotalMilliseconds:F2} ms");
-                    mainWindow?.UpdateStatusRowsAndColumns(0, 0);
+                    mainWindow?.UpdateStatusRowsAndColumns(TotalResultRows, TotalResultColumns);
                 }
             }
             catch (Exception ex)

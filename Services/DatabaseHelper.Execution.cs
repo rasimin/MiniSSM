@@ -21,6 +21,7 @@ namespace SSMS
             var dbConnString = BuildConnectionString(connectionString, databaseName);
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             int currentBatchStartLine = 1;
+            var messages = new System.Text.StringBuilder();
 
             try
             {
@@ -28,7 +29,6 @@ namespace SSMS
                 {
                     await connection.OpenAsync(cancellationToken);
 
-                    var messages = new System.Text.StringBuilder();
                     connection.InfoMessage += (sender, e) =>
                     {
                         messages.AppendLine(e.Message);
@@ -135,7 +135,8 @@ namespace SSMS
                 result.IsSuccess = false;
                 result.ExecutionTime = stopwatch.Elapsed;
 
-                var sb = new System.Text.StringBuilder();
+                // Keep messages produced before the error (rows affected, PRINT), like SSMS.
+                var sb = new System.Text.StringBuilder(messages.ToString());
                 var seenErrors = new HashSet<string>(StringComparer.Ordinal);
                 foreach (SqlError error in sqlEx.Errors)
                 {
@@ -150,7 +151,7 @@ namespace SSMS
                     sb.AppendLine(error.Message);
                 }
 
-                result.Message = sb.Length > 0 ? sb.ToString().TrimEnd() : sqlEx.Message;
+                result.Message = sb.Length > messages.Length ? sb.ToString().TrimEnd() : (sb + sqlEx.Message).TrimEnd();
             }
             catch (Exception ex)
             {
@@ -236,6 +237,8 @@ namespace SSMS
                             dataTable.Columns.Add(uniqueName, reader.GetFieldType(i));
                         }
 
+                        // Add before reading so rows already fetched survive a mid-result error.
+                        result.DataTables.Add(dataTable);
                         while (await reader.ReadAsync(cancellationToken))
                         {
                             DataRow row = dataTable.NewRow();
@@ -245,7 +248,6 @@ namespace SSMS
                             }
                             dataTable.Rows.Add(row);
                         }
-                        result.DataTables.Add(dataTable);
                     }
                     else
                     {
